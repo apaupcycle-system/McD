@@ -506,7 +506,7 @@ function cabangName(lokasi){
   if (!l) return '';
   return /mcd|mcdonald/i.test(l) ? l : (S.prefix || '') + l;
 }
-function fmtPO(v){ v = String(v||'').trim(); return /^\d+$/.test(v) ? 'DO PO ' + v : v; }
+function fmtPO(v){ return String(v||'').trim(); }
 function defaultOpt(){
   const now = new Date(), y = now.getFullYear(), m = now.getMonth();
   return {docDate: isoOf(y,m,1), pMonth:(m+11)%12, pYear: m === 0 ? y-1 : y};
