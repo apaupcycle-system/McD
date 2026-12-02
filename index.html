@@ -636,7 +636,7 @@ function invoiceHTML(d){
     <table class="meta">
       <tr><td class="k">Nomor Invoice</td><td>: <b>${esc(d.invoice)}</b></td></tr>
       ${meta('Tanggal', d.tglInvoice)}
-      ${meta('Nomor PO', d.po)}${meta('Tanggal PO', d.poDate)}
+      ${meta('Nomor PO', String(d.po||'').replace(/^DO\s*PO\s*/i,''))}${meta('Tanggal PO', d.poDate)}
       ${meta('No. PR', d.prNo)}${meta('Tanggal PR', d.prDate)}
     </table>
   </div>
