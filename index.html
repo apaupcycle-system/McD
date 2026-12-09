@@ -6,6 +6,7 @@
 <title>Generator BAST & Invoice</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js"></script>
 <style>
   :root{
     --bg:#f4f5f7; --card:#fff; --ink:#1c2128; --muted:#667085; --line:#e2e5ea;
@@ -179,6 +180,8 @@
             <button id="btnPdf">Unduh PDF</button>
             <button class="sec" id="btnPdfAll">Unduh BAST + Invoice</button>
             <button class="sec" id="btnPrint">Cetak</button>
+            <button id="btnDoc">Unduh Word</button>
+            <button class="sec" id="btnDocAll">Word BAST + Invoice</button>
           </div>
           <div id="pdfStatus" class="status"></div>
         </div>
@@ -682,11 +685,161 @@ function fitStage(){
 }
 window.addEventListener('resize', fitStage);
 
+/* ================= Export Word (.docx) ================= */
+function imageRun(dataUrl, height){
+  const bytes = Uint8Array.from(atob(dataUrl.split(',')[1]), c => c.charCodeAt(0));
+  const dv = new DataView(bytes.buffer);               // ukuran asli dari header PNG
+  const width = Math.round(height * dv.getUint32(16) / dv.getUint32(20));
+  return new docx.ImageRun({data:bytes, transformation:{width, height}});
+}
+function wordKit(){
+  const T = (text, o) => new docx.TextRun({text:String(text ?? ''), ...(o||{})});
+  const B = (text, o) => T(text, {bold:true, ...(o||{})});
+  const P = (runs, o) => new docx.Paragraph({children:[].concat(runs).map(r => typeof r === 'string' ? T(r) : r), ...(o||{})});
+  const none = {style:'none', size:0, color:'FFFFFF'};
+  const noBorder = {top:none, bottom:none, left:none, right:none};
+  /* lebar dalam twip (1 px pratinjau = 15 twip) */
+  const cell = (children, width, o) => new docx.TableCell({children:[].concat(children), width:{size:width, type:'dxa'}, borders:noBorder, margins:{left:0, right:0}, ...(o||{})});
+  const table = (widths, trs) => new docx.Table({
+    rows:trs, columnWidths:widths, width:{size:widths.reduce((a,b)=>a+b,0), type:'dxa'}, layout:'fixed',
+    borders:{...noBorder, insideHorizontal:none, insideVertical:none}
+  });
+  const row = cells => new docx.TableRow({children:cells, cantSplit:true});
+  return {T, B, P, cell, table, row, noBorder};
+}
+function bastWord(d){
+  const {T, B, P, cell, table, row} = wordKit();
+  const V = s => B(`(${s})`);
+  const just = {alignment:'both', spacing:{after:160}};
+  const idTable = list => table([3300, 210, 6116], list.map(([k,v]) => row([cell(P(k),3300), cell(P(':'),210), cell(P(v),6116)])));
+  const li = runs => P(runs, {numbering:{reference:'butir', level:0}, alignment:'both', spacing:{after:120}});
+  const mid = (runs, o) => P(runs, {alignment:'center', ...(o||{})});
+  const space = {spacing:{before:1200}};
+  return [
+    P(B('BERITA ACARA SERAH TERIMA PEKERJAAN', {size:26, underline:{}}), {alignment:'center', spacing:{after:300}}),
+    P(['Pada hari ini, tanggal ', V(d.tgl), ', tahun ', V(d.tahun), ' Kami yang bertandatangan di bawah ini:'], just),
+    idTable([['Nama', d.ppNama], ['Jabatan', d.ppJabatan], ['Bertindak untuk dan atas nama', 'PT. Rekso Nasional Food'], ['Alamat', d.ppAlamat]]),
+    P(['Selanjutnya disebut dengan ', B('PIHAK PERTAMA')], {spacing:{before:160, after:160}}),
+    idTable([['Nama', 'Eko Pambudi'], ['Jabatan', 'Direktur'], ['Bertindak untuk dan atas nama', CO.nama], ['Alamat', CO.alamat]]),
+    P(['Selanjutnya disebut dengan ', B('PIHAK KEDUA')], {spacing:{before:160, after:160}}),
+    P('Dengan ini menerangkan bahwa:', just),
+    li(['PIHAK KEDUA telah melaksanakan pekerjaan yang diberikan oleh PIHAK PERTAMA untuk Pengadaan Jasa Pengelolaan dan Pengangkutan Sampah/Waste Management (selanjutnya disebut dengan “Pekerjaan”).']),
+    li(['Sebagaimana dimaksud dalam Butir (1), PIHAK KEDUA telah mengangkut dan mengelola sampah dari Rekso Nasional Food di cabang ', V(d.cabang), ' yang diserahkan langsung oleh PIHAK PERTAMA, dan dengan ini PIHAK PERTAMA telah menyetujui hasil pekerjaan dari PIHAK KEDUA.']),
+    li(['Berdasarkan Nomor PO ', V(d.po), ' dan Nomor Invoice ', V(d.invoice), ' PIHAK KEDUA berhak menerima pembayaran pekerjaan di Bulan ', V(d.periode), ' dari PIHAK PERTAMA sebesar ', V(rupiah(d.nominal)), ' ', V(terbilang(d.nominal)), ' sesuai dengan ketentuan pembayaran sebagaimana sesuai kesepakatan bersama.']),
+    P('Demikian berita acara ini dibuat untuk dapat dipergunakan sebagaimana mestinya.', just),
+    table([4813, 4813], [
+      row([
+        cell([mid('Menyetujui,'), mid(B('PIHAK PERTAMA')), mid('PT. Rekso Nasional Food')], 4813),
+        cell([mid('Pelaksana,'), mid(B('PIHAK KEDUA')), mid(CO.nama)], 4813)
+      ]),
+      row([
+        cell(mid('', space), 4813, {verticalAlign:'bottom'}),
+        cell(mid(imageRun(SIGN, 100)), 4813, {verticalAlign:'bottom'})
+      ]),
+      row([
+        cell(mid(['( ', d.ppNama ? B(d.ppNama) : ' '.repeat(18), ' )']), 4813),
+        cell([mid(T('Eko Pambudi', {underline:{}})), mid('(Direktur)')], 4813)
+      ])
+    ])
+  ];
+}
+function invoiceWord(d){
+  const {T, B, P, cell, table, row, noBorder} = wordKit();
+  const green = '1F8F3A', tot = rupiah(d.nominal);
+  const line = (color, size) => ({style:'single', size, color});
+  const right = {alignment:'right'}, center = {alignment:'center'};
+
+  const head = table([1700, 8086], [row([
+    cell(P(imageRun(LOGO, 84)), 1700, {verticalAlign:'center'}),
+    cell([P(B(CO.nama, {size:27})), P(T(CO.alamat, {size:19})), P(T(`Telp: ${CO.telp}  |  Email: ${CO.email}`, {size:19}))], 8086, {verticalAlign:'center'})
+  ])]);
+
+  const meta = [['Nomor Invoice', d.invoice], ['Tanggal', d.tglInvoice], ['Nomor PO', d.po], ['Tanggal PO', d.poDate], ['No. PR', d.prNo], ['Tanggal PR', d.prDate]]
+    .filter(([k,v]) => k === 'Nomor Invoice' || v);
+  const title = table([4186, 5600], [row([
+    cell(P(B('INVOICE', {size:45, color:green})), 4186, {verticalAlign:'bottom'}),
+    cell(table([1600, 4000], meta.map(([k,v]) => row([
+      cell(P(k), 1600), cell(P([': ', k === 'Nomor Invoice' ? B(v) : T(v)]), 4000)
+    ]))), 5600)
+  ])]);
+
+  const widths = [540, 4796, 700, 1800, 1950];
+  const pad = {top:110, bottom:110, left:110, right:110};
+  const th = (text, i, o) => cell(P(B(text, {color:'FFFFFF'}), o), widths[i], {shading:{fill:green, type:'clear', color:'auto'}, margins:pad});
+  const under = {...noBorder, bottom:line('D5D9DE', 6)};
+  const td = (content, i) => cell(content, widths[i], {borders:under, margins:pad});
+  const totalB = {...noBorder, bottom:line(green, 12)};
+  const items = table(widths, [
+    new docx.TableRow({tableHeader:true, children:[th('No',0), th('Deskripsi',1), th('Qty',2,center), th('Harga',3,right), th('Jumlah',4,right)]}),
+    row([
+      td(P('1'), 0),
+      td([P('Jasa Pengelolaan dan Pengangkutan Sampah / Waste Management'), P(T(`Cabang ${d.cabang} · Periode ${d.periode}`, {color:'444444'}))], 1),
+      td(P('1', center), 2), td(P(tot, right), 3), td(P(tot, right), 4)
+    ]),
+    row([
+      cell(P(B('TOTAL'), right), widths[0]+widths[1]+widths[2]+widths[3], {columnSpan:4, borders:totalB, margins:pad}),
+      cell(P(B(tot), right), widths[4], {borders:totalB, margins:pad})
+    ])
+  ]);
+
+  const sig = (runs, o) => P(runs, {alignment:'center', indent:{left:5886}, keepNext:true, keepLines:true, ...(o||{})});
+  return [
+    head,
+    P([], {border:{bottom:line(green, 18)}, spacing:{after:300}}),
+    title,
+    P(T('DITAGIHKAN KEPADA', {size:18, color:'555555'}), {spacing:{before:240}}),
+    P(B('PT. Rekso Nasional Food')),
+    P(`Cabang ${d.cabang}`, {spacing:{after:240}}),
+    items,
+    P([B('Terbilang: '), terbilang(d.nominal)], {
+      spacing:{before:160, after:260}, indent:{left:180},
+      shading:{fill:'F1F7F2', type:'clear', color:'auto'}, border:{left:{...line(green, 24), space:8}}
+    }),
+    ...(d.payment ? [P([B('Pembayaran: '), d.payment], {spacing:{after:260}})] : []),
+    sig('Hormat kami,', {spacing:{before:240}}),
+    sig(B(CO.nama)),
+    sig(imageRun(SIGN, 100)),
+    sig(T('Eko Pambudi', {underline:{}})),
+    sig('Direktur', {keepNext:false})
+  ];
+}
+function buildWord(type){
+  const inv = type === 'invoice', d = viewModel();
+  /* margin mengikuti pratinjau: A4, 1 px = 15 twip */
+  const margin = inv ? {top:840, bottom:840, left:900, right:900} : {top:900, bottom:840, left:1140, right:1140};
+  return new docx.Document({
+    styles:{default:{document:{run:{font:inv ? 'Arial' : 'Times New Roman', size:inv ? 20 : 23}}}},
+    numbering:{config:[{reference:'butir', levels:[{level:0, format:'decimal', text:'%1.', alignment:'left', style:{paragraph:{indent:{left:360, hanging:360}}}}]}]},
+    sections:[{properties:{page:{size:{width:11906, height:16838}, margin}}, children: inv ? invoiceWord(d) : bastWord(d)}]
+  });
+}
+function saveBlob(blob, name){
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+async function makeWord(all){
+  if (!cur) return;
+  const btns = [$('btnDoc'), $('btnDocAll')];
+  btns.forEach(b => b.disabled = true); status('pdfStatus','Membuat file Word…');
+  try{
+    for (const t of (all ? ['bast','invoice'] : [view])){
+      saveBlob(await docx.Packer.toBlob(buildWord(t)), fileName(t, 'docx'));
+      if (all) await new Promise(r => setTimeout(r, 500));
+    }
+    status('pdfStatus','File Word berhasil dibuat.','ok');
+  }catch(e){
+    status('pdfStatus','Gagal membuat file Word: '+e.message,'err');
+  }finally{ btns.forEach(b => b.disabled = false); }
+}
+
 /* ================= PDF & cetak ================= */
-function fileName(){
+function fileName(type = view, ext = 'pdf'){
   const c = (cur.lokasi||'cabang').replace(/[^\w\-]+/g,'_');
   const p = `${BULAN[opt.pMonth]}_${opt.pYear}`;
-  return `${view === 'invoice' ? 'INVOICE' : 'BAST'}_${c}_${p}.pdf`;
+  return `${type === 'invoice' ? 'INVOICE' : 'BAST'}_${c}_${p}.${ext}`;
 }
 async function pageToCanvas(){
   /* Render halaman A4 (794x1122) di holder yang menempel di (0,0) dokumen, bukan di luar layar,
@@ -752,6 +905,8 @@ $('q_gen').oninput = renderLists;
 $('btnPdf').onclick = () => makePdf();
 $('btnPdfAll').onclick = () => makePdf(true);
 $('btnPrint').onclick = printDoc;
+$('btnDoc').onclick = () => makeWord();
+$('btnDocAll').onclick = () => makeWord(true);
 $('btnSaveSet').onclick = async () => {
   S = {
     gas: GAS_URL, sheet: SHEET_NAME, token: GAS_TOKEN,
