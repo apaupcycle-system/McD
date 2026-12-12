@@ -6,6 +6,7 @@
 <title>Generator BAST & Invoice</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js"></script>
 <style>
   :root{
@@ -71,6 +72,9 @@
   .stats .card{margin:0} .stats .num{font-size:22px;font-weight:700} .stats .num.warn{color:var(--err)}
   .tools{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
   .tools input{flex:1;min-width:180px;width:auto}
+  .tools.dates{align-items:flex-end}
+  .tools.dates label{flex:1;min-width:140px;max-width:220px;margin:0}
+  .tools.dates #btnExport{margin-left:auto}
   .chips{display:flex;gap:6px;flex-wrap:wrap}
   .chips button{background:#eef0f3;color:var(--ink)} .chips button:hover{background:#e2e5ea}
   .chips button.on{background:var(--brand);color:#fff}
@@ -159,6 +163,13 @@
         <input id="q_dash" placeholder="Cari lokasi / PO / PR…">
         <button class="sec" id="btnReloadDash" title="Muat ulang">↻</button>
       </div>
+      <div class="tools dates">
+        <label>PO Date dari<input type="date" id="f_from"></label>
+        <label>sampai<input type="date" id="f_to"></label>
+        <button class="sec" id="btnClearDate">Hapus filter tanggal</button>
+        <button id="btnExport">Export PDF belum bayar</button>
+      </div>
+      <div class="status" id="dashStatus"></div>
       <div class="tblwrap"><table class="dash">
         <thead><tr><th>No</th><th>Lokasi</th><th class="r">Amount</th><th>No PO</th><th>PO Date</th><th>PR. No</th><th>PR. Date</th><th>Payment</th><th>BAST</th><th>Inv</th></tr></thead>
         <tbody id="dashBody"></tbody>
@@ -522,13 +533,23 @@ function matches(r, q){ return !q || r.c.join(' ').toLowerCase().includes(q.toLo
 let payFilter = 'all';
 const isUnpaid = r => { const p = val(r,'payment'); return !p || p === '-' || /belum/i.test(p); };
 const sumOf = list => list.reduce((t,r) => t + parseNominal(val(r,'amount')), 0);
+// baris sesuai rentang PO Date (tanpa PO Date tidak ikut bila filter diisi)
+function inPeriod(){
+  const from = $('f_from').value, to = $('f_to').value;
+  if (!from && !to) return rows;
+  return rows.filter(r => { const d = fromAny(val(r,'poDate')); return d && (!from || d >= from) && (!to || d <= to); });
+}
+function dashRows(filter){
+  const q = $('q_dash').value.trim();
+  return inPeriod().filter(r => (filter === 'all' || isUnpaid(r) === (filter === 'unpaid')) && matches(r,q));
+}
 function renderDash(){
-  [['unpaid', rows.filter(isUnpaid)], ['paid', rows.filter(r => !isUnpaid(r))], ['all', rows]].forEach(([k,l]) => {
+  const per = inPeriod();
+  [['unpaid', per.filter(isUnpaid)], ['paid', per.filter(r => !isUnpaid(r))], ['all', per]].forEach(([k,l]) => {
     $('st_'+k).textContent = rupiah(sumOf(l));
     $('st_'+k+'N').textContent = l.length + ' data';
   });
-  const q = $('q_dash').value.trim();
-  const list = rows.filter(r => (payFilter === 'all' || isUnpaid(r) === (payFilter === 'unpaid')) && matches(r,q));
+  const list = dashRows(payFilter);
   const td = (r,k) => `<td>${esc(val(r,k) || '-')}</td>`;
   $('dashBody').innerHTML = list.length ? list.map(r => {
     const n = parseNominal(val(r,'amount'));
@@ -537,6 +558,42 @@ function renderDash(){
   }).join('') : '<tr><td colspan="10" class="empty">Tidak ada data.</td></tr>';
   $('dashFoot').innerHTML = `<tr><td colspan="2">Total (${list.length} data)</td><td class="r">${rupiah(sumOf(list))}</td><td colspan="7"></td></tr>`;
   $('dashBody').querySelectorAll('[data-row]').forEach(tr => tr.onclick = () => { showView('input'); startEdit(+tr.dataset.row); });
+}
+/* ================= Export PDF belum bayar ================= */
+function exportUnpaid(){
+  const list = dashRows('unpaid');
+  if (!list.length){ status('dashStatus','Tidak ada data belum bayar pada filter ini.','err'); return; }
+  try{
+    const pdf = new window.jspdf.jsPDF({unit:'mm', format:'a4', orientation:'landscape'});
+    const clean = s => String(s).replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/[–—]/g,'-');
+    const from = $('f_from').value, to = $('f_to').value, q = $('q_dash').value.trim();
+    const dmy = d => d ? toDMY(d) : '...';
+    const t = new Date(), today = isoOf(t.getFullYear(), t.getMonth(), t.getDate());
+    pdf.setFontSize(14); pdf.text(CO.nama, 10, 13);
+    pdf.setFontSize(11); pdf.text('Daftar Tagihan Belum Bayar', 10, 19);
+    pdf.setFontSize(9);
+    pdf.text(clean(`PO Date: ${from || to ? dmy(from) + ' s/d ' + dmy(to) : 'semua'}${q ? '  |  Pencarian: ' + q : ''}  |  Dicetak: ${toDMY(today)}`), 10, 25);
+    pdf.autoTable({
+      startY:29, margin:{left:10, right:10, bottom:12},
+      head:[['No','Lokasi','Amount','No PO','PO Date','PR. No','PR. Date','Payment','BAST','Inv']],
+      body:list.map(r => ['no','lokasi','amount','po','poDate','prNo','prDate','payment','bast','inv'].map(k => {
+        if (k === 'amount') return rupiah(parseNominal(val(r,k)));
+        if (k === 'payment') return clean(val(r,k).replace(/^-$/,'') || 'Belum bayar');
+        return clean(val(r,k) || '-');
+      })),
+      foot:[[{content:`Total (${list.length} data)`, colSpan:2}, rupiah(sumOf(list)), {content:'', colSpan:7}]],
+      showFoot:'lastPage', theme:'grid',
+      styles:{fontSize:8.5, cellPadding:1.8, overflow:'linebreak'},
+      headStyles:{fillColor:[31,143,58]},
+      footStyles:{fillColor:[241,247,242], textColor:20, fontStyle:'bold'},
+      columnStyles:{1:{cellWidth:50}, 2:{halign:'right', cellWidth:32}},
+      didParseCell:d => { if (d.column.index === 2) d.cell.styles.halign = 'right'; }
+    });
+    const n = pdf.getNumberOfPages();
+    for (let i = 1; i <= n; i++){ pdf.setPage(i); pdf.setFontSize(8); pdf.text(`Halaman ${i} / ${n}`, 287, 204, {align:'right'}); }
+    pdf.save(`Belum_Bayar_${today}.pdf`);
+    status('dashStatus','PDF berhasil dibuat.','ok');
+  }catch(e){ status('dashStatus','Gagal membuat PDF: ' + e.message,'err'); }
 }
 function renderLists(){
   renderDash();
@@ -981,6 +1038,9 @@ $('in_amount').oninput = updateAmtHint;
 $('q_input').oninput = renderLists;
 $('q_gen').oninput = renderLists;
 $('q_dash').oninput = renderDash;
+$('f_from').onchange = $('f_to').onchange = () => { status('dashStatus',''); renderDash(); };
+$('btnClearDate').onclick = () => { $('f_from').value = $('f_to').value = ''; status('dashStatus',''); renderDash(); };
+$('btnExport').onclick = exportUnpaid;
 $('btnReloadDash').onclick = $('btnReload').onclick;
 document.querySelectorAll('#chips button').forEach(b => b.onclick = () => {
   payFilter = b.dataset.f;
