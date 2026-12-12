@@ -67,6 +67,22 @@
   .item .btns{display:flex;gap:6px;margin-top:8px}
   .empty{color:var(--muted);text-align:center;padding:26px 10px;font-size:14px}
 
+  .stats{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-bottom:12px}
+  .stats .card{margin:0} .stats .num{font-size:22px;font-weight:700} .stats .num.warn{color:var(--err)}
+  .tools{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+  .tools input{flex:1;min-width:180px;width:auto}
+  .chips{display:flex;gap:6px;flex-wrap:wrap}
+  .chips button{background:#eef0f3;color:var(--ink)} .chips button:hover{background:#e2e5ea}
+  .chips button.on{background:var(--brand);color:#fff}
+  .tblwrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px}
+  table.dash{width:100%;border-collapse:collapse;font-size:13.5px;white-space:nowrap}
+  table.dash th,table.dash td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left}
+  table.dash th{background:#f3f6f4;font-size:12.5px;color:var(--muted)}
+  table.dash .r{text-align:right;font-variant-numeric:tabular-nums}
+  table.dash tbody tr[data-row]{cursor:pointer} table.dash tbody tr[data-row]:hover{background:#eef8f0}
+  table.dash tfoot td{font-weight:700;border-bottom:0}
+  .tag{display:inline-block;padding:2px 8px;border-radius:99px;background:#fdecea;color:var(--err);font-size:12px;font-weight:600}
+
   .stage{background:#d9dde4;border-radius:12px;padding:10px;overflow:hidden}
   .scaler{transform-origin:top left}
   .page{
@@ -117,7 +133,8 @@
 </header>
 
 <nav class="bar" id="nav">
-  <button data-v="input" class="on"><span class="ic">✎</span><span>Input</span></button>
+  <button data-v="dash" class="on"><span class="ic">📊</span><span>Dashboard</span></button>
+  <button data-v="input"><span class="ic">✎</span><span>Input</span></button>
   <button data-v="bast"><span class="ic">📄</span><span>Generate BAST</span></button>
   <button data-v="invoice"><span class="ic">🧾</span><span>Generate Invoice</span></button>
 </nav>
@@ -125,8 +142,34 @@
 <main>
   <div id="banner"></div>
 
+  <!-- ===== DASHBOARD ===== -->
+  <section class="view on" id="v-dash">
+    <div class="stats">
+      <div class="card"><h2>Belum bayar</h2><div class="num warn" id="st_unpaid">-</div><div class="hint" id="st_unpaidN"></div></div>
+      <div class="card"><h2>Sudah bayar</h2><div class="num" id="st_paid">-</div><div class="hint" id="st_paidN"></div></div>
+      <div class="card"><h2>Total</h2><div class="num" id="st_all">-</div><div class="hint" id="st_allN"></div></div>
+    </div>
+    <div class="card">
+      <div class="tools">
+        <div class="chips" id="chips">
+          <button data-f="all" class="on">Semua</button>
+          <button data-f="unpaid">Belum bayar</button>
+          <button data-f="paid">Sudah bayar</button>
+        </div>
+        <input id="q_dash" placeholder="Cari lokasi / PO / PR…">
+        <button class="sec" id="btnReloadDash" title="Muat ulang">↻</button>
+      </div>
+      <div class="tblwrap"><table class="dash">
+        <thead><tr><th>No</th><th>Lokasi</th><th class="r">Amount</th><th>No PO</th><th>PO Date</th><th>PR. No</th><th>PR. Date</th><th>Payment</th><th>BAST</th><th>Inv</th></tr></thead>
+        <tbody id="dashBody"></tbody>
+        <tfoot id="dashFoot"></tfoot>
+      </table></div>
+      <p class="hint">Belum bayar = kolom Payment kosong atau berisi kata "belum". Ketuk baris untuk mengubah data.</p>
+    </div>
+  </section>
+
   <!-- ===== INPUT ===== -->
-  <section class="view on" id="v-input">
+  <section class="view" id="v-input">
     <div class="cols">
       <div>
         <div class="card">
@@ -139,7 +182,9 @@
             <div><label>PO Date</label><input id="in_poDate" type="date"></div>
             <div><label>PR. No</label><input id="in_prNo"></div>
             <div><label>PR. Date</label><input id="in_prDate" type="date"></div>
-            <div><label>Payment</label><input id="in_payment" placeholder="mis. Transfer 30 hari"></div>
+            <div><label>Payment</label><input id="in_payment" placeholder="kosong = belum bayar"></div>
+            <div><label>BAST</label><input id="in_bast"></div>
+            <div><label>Inv</label><input id="in_inv"></div>
           </div>
           <div class="hint" id="amtHint"></div>
           <div class="actions">
@@ -219,7 +264,7 @@
 const BULAN = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
 const BULAN_EN = ['january','february','march','april','may','june','july','august','september','october','november','december'];
 const ROMAN = ['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'];
-const DEFAULT_HEADERS = ['No','Lokasi','Amount','No PO','PO Date','PR. No','PR. Date','Payment'];
+const DEFAULT_HEADERS = ['No','Lokasi','Amount','No PO','PO Date','PR. No','PR. Date','Payment','BAST','Inv'];
 const COLS = [
   {k:'no',      h:['no','nomor']},
   {k:'lokasi',  h:['lokasi','cabang','outlet']},
@@ -229,6 +274,8 @@ const COLS = [
   {k:'prNo',    h:['prno','nopr']},
   {k:'prDate',  h:['prdate','tanggalpr']},
   {k:'payment', h:['payment','pembayaran']},
+  {k:'bast',    h:['bast','nobast']},
+  {k:'inv',     h:['inv','invoice','noinv','noinvoice']},
 ];
 /* ====== KONEKSI GOOGLE SHEET (isi di sini) ====== */
 const GAS_URL    = "https://script.google.com/macros/s/AKfycbwVt3fxxkE0QTKT9Y-CuX4NEg4qUD67SapXmNVQj5FfWJWeHLUvZkYtg3Gnte7D2FPm/exec";          // tempel URL Web App Apps Script (berakhiran /exec) di antara tanda kutip
@@ -319,8 +366,9 @@ function localApi(action, p){
   try{ v = JSON.parse(localStorage.getItem(LS_LOCAL) || 'null'); }catch(e){}
   if (!v || !v.length) v = [DEFAULT_HEADERS.slice()];
   if (action === 'add') v.push(p.data);
-  else if (action === 'update') v[p.row-1] = p.data;
+  else if (action === 'update') v[p.row-1] = p.data.map((x,i) => x === null ? (v[p.row-1][i] ?? '') : x);
   else if (action === 'delete') v.splice(p.row-1, 1);
+  DEFAULT_HEADERS.forEach(h => { if (!v[0].includes(h)) v[0].push(h); });
   if (action !== 'list'){ try{ localStorage.setItem(LS_LOCAL, JSON.stringify(v)); }catch(e){} }
   return {ok:true, values:v};
 }
@@ -353,29 +401,36 @@ async function loadData(){
     let values = res.values && res.values.length ? res.values : [DEFAULT_HEADERS.slice()];
     headers = values[0].map(h => String(h));
     mapCols();
+    // script lama hanya menyimpan 8 kolom, jadi BAST & Inv akan hilang
+    if (S.gas && !(res.v >= 2)) $('banner').innerHTML = '<div class="banner">Code.gs di Google belum diperbarui, sehingga <b>BAST</b> dan <b>Inv</b> belum bisa tersimpan. Tempel Code.gs baru lalu Deploy → Kelola deployment → Edit → Versi baru.</div>';
+    else setBanner();
     rows = values.slice(1).map((c,i) => ({row:i+2, c})).filter(r => r.c.some(x => String(x).trim() !== ''));
     renderLists();
     return true;
   }catch(e){
     $('list_input').innerHTML = `<div class="empty" style="color:var(--err)">Gagal memuat data: ${esc(e.message)}.<br>Periksa URL Apps Script dan pengaturan akses (Siapa saja).</div>`;
     $('list_gen').innerHTML = $('list_input').innerHTML;
+    $('dashBody').innerHTML = `<tr><td colspan="10">${$('list_input').innerHTML}</td></tr>`;
+    $('dashFoot').innerHTML = '';
     return false;
   }
 }
 function rowArray(f){
   const n = Math.max(headers.length, DEFAULT_HEADERS.length);
-  const a = Array(n).fill('');
+  const a = Array(n).fill(null);   // null = kolom lain di sheet, jangan ditimpa
   a[IDX.no] = f.no; a[IDX.lokasi] = f.lokasi; a[IDX.amount] = f.amount;
   a[IDX.po] = f.po; a[IDX.poDate] = f.poDate; a[IDX.prNo] = f.prNo;
   a[IDX.prDate] = f.prDate; a[IDX.payment] = f.payment;
+  a[IDX.bast] = f.bast; a[IDX.inv] = f.inv;
   return a;
 }
 
 /* ================= Navigasi ================= */
-let view = 'input';
+let view = 'dash';
 function showView(v){
   view = v;
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  $('v-dash').classList.toggle('on', v === 'dash');
   $('v-input').classList.toggle('on', v === 'input');
   $('v-gen').classList.toggle('on', v === 'bast' || v === 'invoice');
   $('v-set').classList.toggle('on', v === 'set');
@@ -395,7 +450,7 @@ function nextNo(){
 }
 function resetForm(){
   editRow = null;
-  ['lokasi','amount','po','poDate','prNo','prDate','payment'].forEach(k => $('in_'+k).value = '');
+  ['lokasi','amount','po','poDate','prNo','prDate','payment','bast','inv'].forEach(k => $('in_'+k).value = '');
   $('in_no').value = nextNo();
   $('formTitle').textContent = 'Tambah data';
   $('btnSave').textContent = 'Simpan ke Sheet';
@@ -410,6 +465,7 @@ function startEdit(rowNum){
   $('in_po').value = val(r,'po');
   $('in_poDate').value = fromAny(val(r,'poDate')); $('in_prNo').value = val(r,'prNo');
   $('in_prDate').value = fromAny(val(r,'prDate')); $('in_payment').value = val(r,'payment');
+  $('in_bast').value = val(r,'bast'); $('in_inv').value = val(r,'inv');
   $('formTitle').textContent = 'Ubah data (baris ' + rowNum + ')';
   $('btnSave').textContent = 'Simpan perubahan';
   $('btnCancel').style.display = '';
@@ -431,7 +487,9 @@ async function saveRow(){
     poDate: toDMY($('in_poDate').value),
     prNo: $('in_prNo').value.trim(),
     prDate: toDMY($('in_prDate').value),
-    payment: $('in_payment').value.trim()
+    payment: $('in_payment').value.trim(),
+    bast: $('in_bast').value.trim(),
+    inv: $('in_inv').value.trim()
   };
   if (!f.lokasi){ status('saveStatus','Lokasi wajib diisi.','err'); return; }
   if (!f.amount){ status('saveStatus','Amount wajib diisi (angka).','err'); return; }
@@ -461,7 +519,27 @@ async function removeRow(rowNum){
 
 /* ================= Daftar ================= */
 function matches(r, q){ return !q || r.c.join(' ').toLowerCase().includes(q.toLowerCase()); }
+let payFilter = 'all';
+const isUnpaid = r => { const p = val(r,'payment'); return !p || p === '-' || /belum/i.test(p); };
+const sumOf = list => list.reduce((t,r) => t + parseNominal(val(r,'amount')), 0);
+function renderDash(){
+  [['unpaid', rows.filter(isUnpaid)], ['paid', rows.filter(r => !isUnpaid(r))], ['all', rows]].forEach(([k,l]) => {
+    $('st_'+k).textContent = rupiah(sumOf(l));
+    $('st_'+k+'N').textContent = l.length + ' data';
+  });
+  const q = $('q_dash').value.trim();
+  const list = rows.filter(r => (payFilter === 'all' || isUnpaid(r) === (payFilter === 'unpaid')) && matches(r,q));
+  const td = (r,k) => `<td>${esc(val(r,k) || '-')}</td>`;
+  $('dashBody').innerHTML = list.length ? list.map(r => {
+    const n = parseNominal(val(r,'amount'));
+    const pay = isUnpaid(r) ? `<td><span class="tag">${esc(val(r,'payment').replace(/^-$/,'') || 'Belum bayar')}</span></td>` : td(r,'payment');
+    return `<tr data-row="${r.row}">${td(r,'no')}${td(r,'lokasi')}<td class="r">${n ? rupiah(n) : '-'}</td>${td(r,'po')}${td(r,'poDate')}${td(r,'prNo')}${td(r,'prDate')}${pay}${td(r,'bast')}${td(r,'inv')}</tr>`;
+  }).join('') : '<tr><td colspan="10" class="empty">Tidak ada data.</td></tr>';
+  $('dashFoot').innerHTML = `<tr><td colspan="2">Total (${list.length} data)</td><td class="r">${rupiah(sumOf(list))}</td><td colspan="7"></td></tr>`;
+  $('dashBody').querySelectorAll('[data-row]').forEach(tr => tr.onclick = () => { showView('input'); startEdit(+tr.dataset.row); });
+}
 function renderLists(){
+  renderDash();
   $('cnt').textContent = `(${rows.length})`;
   // daftar Input
   const qi = $('q_input').value.trim();
@@ -902,6 +980,13 @@ $('btnReload').onclick = async () => { await loadData(); resetForm(); };
 $('in_amount').oninput = updateAmtHint;
 $('q_input').oninput = renderLists;
 $('q_gen').oninput = renderLists;
+$('q_dash').oninput = renderDash;
+$('btnReloadDash').onclick = $('btnReload').onclick;
+document.querySelectorAll('#chips button').forEach(b => b.onclick = () => {
+  payFilter = b.dataset.f;
+  document.querySelectorAll('#chips button').forEach(x => x.classList.toggle('on', x === b));
+  renderDash();
+});
 $('btnPdf').onclick = () => makePdf();
 $('btnPdfAll').onclick = () => makePdf(true);
 $('btnPrint').onclick = printDoc;
