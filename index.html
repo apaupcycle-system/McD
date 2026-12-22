@@ -171,11 +171,11 @@
       </div>
       <div class="status" id="dashStatus"></div>
       <div class="tblwrap"><table class="dash">
-        <thead><tr><th>No</th><th>Lokasi</th><th class="r">Amount</th><th>No PO</th><th>PO Date</th><th>PR. No</th><th>PR. Date</th><th>Payment</th><th>BAST</th><th>Inv</th></tr></thead>
+        <thead><tr><th>No</th><th>Lokasi</th><th class="r">Amount</th><th>No PO</th><th>PO Date</th><th>PR. No</th><th>PR. Date</th><th>Payment</th><th>BAST</th><th>Inv</th><th>Tgl Payment</th></tr></thead>
         <tbody id="dashBody"></tbody>
         <tfoot id="dashFoot"></tfoot>
       </table></div>
-      <p class="hint">Belum bayar = kolom Payment kosong atau berisi kata "belum". Ketuk baris untuk mengubah data.</p>
+      <p class="hint">Belum bayar = kolom Tgl Payment masih kosong. Sudah bayar = Tgl Payment terisi. Ketuk baris untuk mengubah data.</p>
     </div>
   </section>
 
@@ -193,9 +193,10 @@
             <div><label>PO Date</label><input id="in_poDate" type="date"></div>
             <div><label>PR. No</label><input id="in_prNo"></div>
             <div><label>PR. Date</label><input id="in_prDate" type="date"></div>
-            <div><label>Payment</label><input id="in_payment" placeholder="kosong = belum bayar"></div>
+            <div><label>Payment</label><input id="in_payment"></div>
             <div><label>BAST</label><input id="in_bast"></div>
             <div><label>Inv</label><input id="in_inv"></div>
+            <div><label>Tgl Payment (kosong = belum bayar)</label><input id="in_tglPayment" type="date"></div>
           </div>
           <div class="hint" id="amtHint"></div>
           <div class="actions">
@@ -275,7 +276,7 @@
 const BULAN = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
 const BULAN_EN = ['january','february','march','april','may','june','july','august','september','october','november','december'];
 const ROMAN = ['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'];
-const DEFAULT_HEADERS = ['No','Lokasi','Amount','No PO','PO Date','PR. No','PR. Date','Payment','BAST','Inv'];
+const DEFAULT_HEADERS = ['No','Lokasi','Amount','No PO','PO Date','PR. No','PR. Date','Payment','BAST','Inv','Tgl Payment'];
 const COLS = [
   {k:'no',      h:['no','nomor']},
   {k:'lokasi',  h:['lokasi','cabang','outlet']},
@@ -287,6 +288,7 @@ const COLS = [
   {k:'payment', h:['payment','pembayaran']},
   {k:'bast',    h:['bast','nobast']},
   {k:'inv',     h:['inv','invoice','noinv','noinvoice']},
+  {k:'tglPayment', h:['tglpayment','tanggalpayment','tglbayar','tanggalbayar']},
 ];
 /* ====== KONEKSI GOOGLE SHEET (isi di sini) ====== */
 const GAS_URL    = "https://script.google.com/macros/s/AKfycbwVt3fxxkE0QTKT9Y-CuX4NEg4qUD67SapXmNVQj5FfWJWeHLUvZkYtg3Gnte7D2FPm/exec";          // tempel URL Web App Apps Script (berakhiran /exec) di antara tanda kutip
@@ -414,6 +416,7 @@ async function loadData(){
     mapCols();
     // script lama hanya menyimpan 8 kolom, jadi BAST & Inv akan hilang
     if (S.gas && !(res.v >= 2)) $('banner').innerHTML = '<div class="banner">Code.gs di Google belum diperbarui, sehingga <b>BAST</b> dan <b>Inv</b> belum bisa tersimpan. Tempel Code.gs baru lalu Deploy → Kelola deployment → Edit → Versi baru.</div>';
+    else if (!headers.some(h => norm(h) === 'tglpayment')) $('banner').innerHTML = '<div class="banner">Kolom <b>Tgl Payment</b> belum terbaca dari Sheet. Tambahkan judul "Tgl Payment" di kolom K, lalu periksa Code.gs.</div>';
     else setBanner();
     rows = values.slice(1).map((c,i) => ({row:i+2, c})).filter(r => r.c.some(x => String(x).trim() !== ''));
     renderLists();
@@ -421,7 +424,7 @@ async function loadData(){
   }catch(e){
     $('list_input').innerHTML = `<div class="empty" style="color:var(--err)">Gagal memuat data: ${esc(e.message)}.<br>Periksa URL Apps Script dan pengaturan akses (Siapa saja).</div>`;
     $('list_gen').innerHTML = $('list_input').innerHTML;
-    $('dashBody').innerHTML = `<tr><td colspan="10">${$('list_input').innerHTML}</td></tr>`;
+    $('dashBody').innerHTML = `<tr><td colspan="11">${$('list_input').innerHTML}</td></tr>`;
     $('dashFoot').innerHTML = '';
     return false;
   }
@@ -432,7 +435,7 @@ function rowArray(f){
   a[IDX.no] = f.no; a[IDX.lokasi] = f.lokasi; a[IDX.amount] = f.amount;
   a[IDX.po] = f.po; a[IDX.poDate] = f.poDate; a[IDX.prNo] = f.prNo;
   a[IDX.prDate] = f.prDate; a[IDX.payment] = f.payment;
-  a[IDX.bast] = f.bast; a[IDX.inv] = f.inv;
+  a[IDX.bast] = f.bast; a[IDX.inv] = f.inv; a[IDX.tglPayment] = f.tglPayment;
   return a;
 }
 
@@ -461,7 +464,7 @@ function nextNo(){
 }
 function resetForm(){
   editRow = null;
-  ['lokasi','amount','po','poDate','prNo','prDate','payment','bast','inv'].forEach(k => $('in_'+k).value = '');
+  ['lokasi','amount','po','poDate','prNo','prDate','payment','bast','inv','tglPayment'].forEach(k => $('in_'+k).value = '');
   $('in_no').value = nextNo();
   $('formTitle').textContent = 'Tambah data';
   $('btnSave').textContent = 'Simpan ke Sheet';
@@ -477,6 +480,7 @@ function startEdit(rowNum){
   $('in_poDate').value = fromAny(val(r,'poDate')); $('in_prNo').value = val(r,'prNo');
   $('in_prDate').value = fromAny(val(r,'prDate')); $('in_payment').value = val(r,'payment');
   $('in_bast').value = val(r,'bast'); $('in_inv').value = val(r,'inv');
+  $('in_tglPayment').value = fromAny(val(r,'tglPayment'));
   $('formTitle').textContent = 'Ubah data (baris ' + rowNum + ')';
   $('btnSave').textContent = 'Simpan perubahan';
   $('btnCancel').style.display = '';
@@ -500,7 +504,8 @@ async function saveRow(){
     prDate: toDMY($('in_prDate').value),
     payment: $('in_payment').value.trim(),
     bast: $('in_bast').value.trim(),
-    inv: $('in_inv').value.trim()
+    inv: $('in_inv').value.trim(),
+    tglPayment: toDMY($('in_tglPayment').value)
   };
   if (!f.lokasi){ status('saveStatus','Lokasi wajib diisi.','err'); return; }
   if (!f.amount){ status('saveStatus','Amount wajib diisi (angka).','err'); return; }
@@ -531,7 +536,7 @@ async function removeRow(rowNum){
 /* ================= Daftar ================= */
 function matches(r, q){ return !q || r.c.join(' ').toLowerCase().includes(q.toLowerCase()); }
 let payFilter = 'all';
-const isUnpaid = r => { const p = val(r,'payment'); return !p || p === '-' || /belum/i.test(p); };
+const isUnpaid = r => { const t = val(r,'tglPayment'); return !t || t === '-' || /belum/i.test(t); };
 const sumOf = list => list.reduce((t,r) => t + parseNominal(val(r,'amount')), 0);
 // baris sesuai rentang PO Date (tanpa PO Date tidak ikut bila filter diisi)
 function inPeriod(){
@@ -553,10 +558,10 @@ function renderDash(){
   const td = (r,k) => `<td>${esc(val(r,k) || '-')}</td>`;
   $('dashBody').innerHTML = list.length ? list.map(r => {
     const n = parseNominal(val(r,'amount'));
-    const pay = isUnpaid(r) ? `<td><span class="tag">${esc(val(r,'payment').replace(/^-$/,'') || 'Belum bayar')}</span></td>` : td(r,'payment');
-    return `<tr data-row="${r.row}">${td(r,'no')}${td(r,'lokasi')}<td class="r">${n ? rupiah(n) : '-'}</td>${td(r,'po')}${td(r,'poDate')}${td(r,'prNo')}${td(r,'prDate')}${pay}${td(r,'bast')}${td(r,'inv')}</tr>`;
-  }).join('') : '<tr><td colspan="10" class="empty">Tidak ada data.</td></tr>';
-  $('dashFoot').innerHTML = `<tr><td colspan="2">Total (${list.length} data)</td><td class="r">${rupiah(sumOf(list))}</td><td colspan="7"></td></tr>`;
+    const tglBayar = isUnpaid(r) ? '<td><span class="tag">Belum bayar</span></td>' : td(r,'tglPayment');
+    return `<tr data-row="${r.row}">${td(r,'no')}${td(r,'lokasi')}<td class="r">${n ? rupiah(n) : '-'}</td>${td(r,'po')}${td(r,'poDate')}${td(r,'prNo')}${td(r,'prDate')}${td(r,'payment')}${td(r,'bast')}${td(r,'inv')}${tglBayar}</tr>`;
+  }).join('') : '<tr><td colspan="11" class="empty">Tidak ada data.</td></tr>';
+  $('dashFoot').innerHTML = `<tr><td colspan="2">Total (${list.length} data)</td><td class="r">${rupiah(sumOf(list))}</td><td colspan="8"></td></tr>`;
   $('dashBody').querySelectorAll('[data-row]').forEach(tr => tr.onclick = () => { showView('input'); startEdit(+tr.dataset.row); });
 }
 /* ================= Export PDF belum bayar ================= */
@@ -575,13 +580,13 @@ function exportUnpaid(){
     pdf.text(clean(`PO Date: ${from || to ? dmy(from) + ' s/d ' + dmy(to) : 'semua'}${q ? '  |  Pencarian: ' + q : ''}  |  Dicetak: ${toDMY(today)}`), 10, 25);
     pdf.autoTable({
       startY:29, margin:{left:10, right:10, bottom:12},
-      head:[['No','Lokasi','Amount','No PO','PO Date','PR. No','PR. Date','Payment','BAST','Inv']],
-      body:list.map(r => ['no','lokasi','amount','po','poDate','prNo','prDate','payment','bast','inv'].map(k => {
+      head:[['No','Lokasi','Amount','No PO','PO Date','PR. No','PR. Date','Payment','BAST','Inv','Tgl Payment']],
+      body:list.map(r => ['no','lokasi','amount','po','poDate','prNo','prDate','payment','bast','inv','tglPayment'].map(k => {
         if (k === 'amount') return rupiah(parseNominal(val(r,k)));
-        if (k === 'payment') return clean(val(r,k).replace(/^-$/,'') || 'Belum bayar');
+        if (k === 'tglPayment') return 'Belum bayar';
         return clean(val(r,k) || '-');
       })),
-      foot:[[{content:`Total (${list.length} data)`, colSpan:2}, rupiah(sumOf(list)), {content:'', colSpan:7}]],
+      foot:[[{content:`Total (${list.length} data)`, colSpan:2}, rupiah(sumOf(list)), {content:'', colSpan:8}]],
       showFoot:'lastPage', theme:'grid',
       styles:{fontSize:8.5, cellPadding:1.8, overflow:'linebreak'},
       headStyles:{fillColor:[31,143,58]},
